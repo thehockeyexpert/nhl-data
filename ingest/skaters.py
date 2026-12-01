@@ -10,7 +10,7 @@ A player who played for several teams in a season has one row, with the teams li
 
 import argparse
 
-from ingest.goalies import check_window
+from ingest.goalies import fetch_all
 from ingest.nhl_api import NhlApiClient
 from ingest.raw_loader import connect, ensure_log, ensure_table, load_response, log_season_done
 from ingest.schedule import season_id, totals
@@ -22,6 +22,9 @@ SKATER_TABLE = "nhl_stats__skater_season"
 
 # Regular season and playoffs.
 GAME_TYPES = (2, 3)
+
+# One row per player (traded players have one row with every team listed): the order of the pages.
+SKATER_KEYS = ("playerId",)
 
 
 def skater_url(season, game_type):
@@ -37,8 +40,7 @@ def run(season, client, con, verbose=True):
     ensure_table(con, SKATER_TABLE)
     for game_type in GAME_TYPES:
         url = skater_url(season, game_type)
-        body = client.fetch(url)
-        check_window(body, url)
+        body = fetch_all(client, url, SKATER_KEYS)
         added = load_response(con, SKATER_TABLE, url, season, body)
         counts[SKATER_TABLE][0] += 1
         counts[SKATER_TABLE][1] += added

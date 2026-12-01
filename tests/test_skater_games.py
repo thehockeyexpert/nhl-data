@@ -9,6 +9,7 @@ from ingest import backfill, skater_games
 from ingest.goalies import ROW_CAP
 from ingest.raw_loader import ensure_table, is_season_done, load_response
 from ingest.schedule import GAME_TABLE
+from tests.fake_stats_api import page
 
 
 class FakeStats:
@@ -26,7 +27,7 @@ class FakeStats:
         first, last = re.findall(r'gameDate[<>]="(\d{4}-\d{2}-\d{2})"', url)
         days = (date.fromisoformat(last) - date.fromisoformat(first)).days + 1
         total = min(days * self.rows_per_day, ROW_CAP)
-        return json.dumps({"data": [{"playerId": 1}], "total": total})
+        return page(url, total, lambda i: {"gameId": i, "playerId": 1})
 
 
 @pytest.fixture
@@ -56,7 +57,7 @@ def test_a_season_is_fetched_in_windows_per_game_type(con):
     # 31 regular-season games fit in one window; the playoff game is its own window.
     assert counts == {skater_games.SKATER_GAME_TABLE: [2, 2]}
     assert "gameTypeId=2" in client.urls[0] and 'gameDate>="2025-10-01"' in client.urls[0]
-    assert "gameTypeId=3" in client.urls[1]
+    assert "gameTypeId=3" in client.urls[-1]  # the regular-season window takes 12 pages of 100 rows
 
 
 def test_a_window_at_the_row_cap_is_split_until_it_fits(con):

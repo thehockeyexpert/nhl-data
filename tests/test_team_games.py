@@ -9,6 +9,7 @@ from ingest import backfill, team_games
 from ingest.goalies import ROW_CAP, WindowTooLargeError
 from ingest.raw_loader import ensure_table, is_season_done, load_response
 from ingest.schedule import GAME_TABLE
+from tests.fake_stats_api import page
 
 
 class FakeStats:
@@ -20,7 +21,7 @@ class FakeStats:
 
     def fetch(self, url):
         self.urls.append(url)
-        return json.dumps({"data": [{"gameId": 1, "teamId": 1, "url": url}], "total": self.total})
+        return page(url, self.total, lambda i: {"gameId": i, "teamId": 1, "url": url})
 
 
 @pytest.fixture
@@ -41,7 +42,7 @@ def test_a_season_is_one_request_per_report_and_game_type(con):
     assert counts == {table: [2, 2] for table in team_games.REPORTS.values()}
     assert len(client.urls) == 8
     assert not any("gameDate" in url for url in client.urls)
-    assert all("isGame=true" in url and "limit=-1" in url for url in client.urls)
+    assert all("isGame=true" in url and "limit=100" in url for url in client.urls)
     for report, table in team_games.REPORTS.items():
         assert con.execute(f"SELECT count(*) FROM raw.{table}").fetchone()[0] == 2
         assert sum(f"/team/{report}?" in url for url in client.urls) == 2

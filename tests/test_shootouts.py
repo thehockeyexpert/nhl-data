@@ -1,10 +1,9 @@
-import json
-
 import duckdb
 import pytest
 
 from ingest import backfill, goalies, shootouts
 from ingest.raw_loader import is_season_done
+from tests.fake_stats_api import page
 
 
 class FakeStats:
@@ -16,8 +15,7 @@ class FakeStats:
 
     def fetch(self, url):
         self.urls.append(url)
-        return json.dumps({"data": [{"playerId": i, "shootoutGoals": 1} for i in range(min(self.rows, 3))],
-                           "total": self.rows})
+        return page(url, self.rows, lambda i: {"playerId": i, "shootoutGoals": 1})
 
 
 @pytest.fixture
@@ -30,7 +28,7 @@ def con():
 def test_one_season_is_one_regular_season_request(con):
     client = FakeStats()
     assert shootouts.run(20252026, client, con, verbose=False) == {shootouts.SHOOTOUT_TABLE: [1, 1]}
-    assert client.urls == [shootouts.shootout_url(20252026)]
+    assert client.urls == [goalies.page_url(shootouts.shootout_url(20252026), shootouts.SHOOTOUT_KEYS, 0)]
     assert "gameTypeId=2" in client.urls[0]
 
 

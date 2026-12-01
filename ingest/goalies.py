@@ -7,6 +7,7 @@ Team season totals:    uv run python -m ingest.goalies --team-seasons
 
 import argparse
 import json
+from urllib.parse import quote
 
 from ingest.nhl_api import NhlApiClient
 from ingest.raw_loader import connect, ensure_log, ensure_table, load_response, log_season_done
@@ -24,9 +25,19 @@ GAME_TYPES = (2, 3)
 # The stats API returns at most this many rows per request, even with limit=-1.
 ROW_CAP = 10_000
 
+# Since 2026-11-20 the stats API ignores limit=-1 and returns at most 100 rows per request, while "total" still
+# counts every row. So every report is fetched in pages of this size, in a fixed order (see fetch_all).
+PAGE_SIZE = 100
+ALL_ROWS = "start=0&limit=-1"
+
 TEAM_SEASONS_URL = (
     f"{STATS_API}/team/summary?isAggregate=false&isGame=false&start=0&limit=-1&cayenneExp=gameTypeId=2"
 )
+
+
+# The columns that make a row unique in each report: the order of the pages.
+GOALIE_KEYS = ("gameId", "playerId")
+TEAM_SEASON_KEYS = ("seasonId", "teamId")
 
 
 class WindowTooLargeError(RuntimeError):
@@ -47,14 +58,52 @@ def check_window(body, url):
         raise WindowTooLargeError(f"{total} rows at {url}: the window must be split before loading")
 
 
+class IncompleteResponseError(RuntimeError):
+    """The pages of a report did not add up to the number of rows the NHL reported."""
+
+
+def page_url(url, sort_keys, start, page_size=PAGE_SIZE):
+    """`url` (written with start=0&limit=-1) for one page, sorted by `sort_keys` so the pages never overlap."""
+    if ALL_ROWS not in url:
+        raise ValueError(f"expected {ALL_ROWS} in {url}")
+    sort = json.dumps([{"property": key, "direction": "ASC"} for key in sort_keys], separators=(",", ":"))
+    return url.replace(ALL_ROWS, f"sort={quote(sort, safe='')}&start={start}&limit={page_size}")
+
+
+def fetch_all(client, url, sort_keys, page_size=PAGE_SIZE):
+    """Every row of the report at `url`, fetched page by page, as one body: {"data": [...], "total": n}.
+
+    `url` is still what gets stored as source_url, so the raw layer keeps one history per report.
+    Refuses a report that reaches ROW_CAP (split the window first), and a set of pages that does not add up to
+    "total" with every row once, so a cut-off report is never stored as if it were complete.
+    """
+    rows, total, start = [], None, 0
+    while True:
+        page = json.loads(client.fetch(page_url(url, sort_keys, start, page_size)))
+        if total is None:
+            total = page["total"]
+            if total >= ROW_CAP:
+                raise WindowTooLargeError(f"{total} rows at {url}: the window must be split before loading")
+        elif page["total"] != total:
+            raise IncompleteResponseError(f"the row count changed from {total} to {page['total']} between pages at {url}")
+        rows.extend(page["data"])
+        start += page_size
+        if start >= total or not page["data"]:
+            break
+    distinct = {tuple(row.get(key) for key in sort_keys) for row in rows}
+    if len(rows) != total or len(distinct) != total:
+        raise IncompleteResponseError(
+            f"{len(rows)} rows ({len(distinct)} distinct) in the pages, {total} reported, at {url}")
+    return json.dumps({"data": rows, "total": total}, separators=(",", ":"), ensure_ascii=False)
+
+
 def run(season, client, con, verbose=True):
     """Fetch and store one season's goalie games. Returns {table: [fetched, added]}."""
     counts = {GOALIE_TABLE: [0, 0]}
     ensure_table(con, GOALIE_TABLE)
     for game_type in GAME_TYPES:
         url = goalie_url(season, game_type)
-        body = client.fetch(url)
-        check_window(body, url)
+        body = fetch_all(client, url, GOALIE_KEYS)
         added = load_response(con, GOALIE_TABLE, url, season, body)
         counts[GOALIE_TABLE][0] += 1
         counts[GOALIE_TABLE][1] += added
@@ -67,8 +116,7 @@ def run(season, client, con, verbose=True):
 def load_team_seasons(client, con):
     """Fetch and store the official regular-season totals for every team-season. Returns True if added."""
     ensure_table(con, TEAM_SEASON_TABLE, seasonal=False)
-    body = client.fetch(TEAM_SEASONS_URL)
-    check_window(body, TEAM_SEASONS_URL)
+    body = fetch_all(client, TEAM_SEASONS_URL, TEAM_SEASON_KEYS)
     added = load_response(con, TEAM_SEASON_TABLE, TEAM_SEASONS_URL, None, body)
     print(f"  {'new      ' if added else 'unchanged'}  {TEAM_SEASON_TABLE}")
     return added

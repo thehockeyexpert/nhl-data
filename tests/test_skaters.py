@@ -1,10 +1,9 @@
-import json
-
 import duckdb
 import pytest
 
 from ingest import backfill, goalies, skaters
 from ingest.raw_loader import is_season_done
+from tests.fake_stats_api import page
 
 
 class FakeStats:
@@ -19,8 +18,7 @@ class FakeStats:
         if self.fail_on and self.fail_on in url:
             raise KeyboardInterrupt
         self.urls.append(url)
-        return json.dumps({"data": [{"playerId": i, "goals": 1} for i in range(min(self.rows, 3))],
-                           "total": self.rows})
+        return page(url, self.rows, lambda i: {"playerId": i, "goals": 1})
 
 
 @pytest.fixture
@@ -33,7 +31,7 @@ def con():
 def test_one_season_is_two_requests_regular_season_and_playoffs(con):
     client = FakeStats()
     assert skaters.run(20252026, client, con, verbose=False) == {skaters.SKATER_TABLE: [2, 2]}
-    assert client.urls == [skaters.skater_url(20252026, 2), skaters.skater_url(20252026, 3)]
+    assert client.urls == [goalies.page_url(skaters.skater_url(20252026, t), skaters.SKATER_KEYS, 0) for t in (2, 3)]
     assert "skater/summary?isAggregate=false&isGame=false" in client.urls[0]
     assert con.execute("SELECT count(*), min(season) FROM raw.nhl_stats__skater_season").fetchone() == (2, 20252026)
 

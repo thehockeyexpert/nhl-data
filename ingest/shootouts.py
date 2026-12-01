@@ -10,7 +10,7 @@ playoffs have nothing to load.
 
 import argparse
 
-from ingest.goalies import check_window
+from ingest.goalies import fetch_all
 from ingest.nhl_api import NhlApiClient
 from ingest.raw_loader import connect, ensure_log, ensure_table, load_response, log_season_done
 from ingest.schedule import season_id, totals
@@ -21,6 +21,9 @@ STATS_API = "https://api.nhle.com/stats/rest/en"
 SHOOTOUT_TABLE = "nhl_stats__skater_shootout"
 
 FIRST_SHOOTOUT_SEASON = 20052006
+
+# One row per player (traded players have one row with every team listed): the order of the pages.
+SHOOTOUT_KEYS = ("playerId",)
 
 
 def shootout_url(season):
@@ -39,8 +42,7 @@ def run(season, client, con, verbose=True):
         return counts
     ensure_table(con, SHOOTOUT_TABLE)
     url = shootout_url(season)
-    body = client.fetch(url)
-    check_window(body, url)
+    body = fetch_all(client, url, SHOOTOUT_KEYS)
     added = load_response(con, SHOOTOUT_TABLE, url, season, body)
     counts[SHOOTOUT_TABLE] = [1, added]
     if verbose:

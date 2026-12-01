@@ -12,10 +12,9 @@ A window that still reaches the row cap is split in half, so no rows are cut off
 """
 
 import argparse
-import json
 from datetime import date, timedelta
 
-from ingest.goalies import ROW_CAP
+from ingest.goalies import ROW_CAP, WindowTooLargeError, fetch_all
 from ingest.nhl_api import NhlApiClient
 from ingest.raw_loader import connect, ensure_log, ensure_table, is_season_done, load_response, log_season_done
 from ingest.schedule import GAME_TABLE, season_id, totals
@@ -30,6 +29,9 @@ GAME_TYPES = (2, 3)
 
 # At most 40 skaters dress per game, so 225 games stay under 9,000 rows, well below the 10,000-row cap.
 MAX_GAMES_PER_WINDOW = 225
+
+# One row per player per game: the order of the pages.
+SKATER_GAME_KEYS = ("gameId", "playerId")
 
 
 def window_url(season, game_type, first_day, last_day):
@@ -77,9 +79,10 @@ def date_windows(games_by_date, max_games=MAX_GAMES_PER_WINDOW):
 def fetch_window(client, season, game_type, first_day, last_day):
     """[(url, body)] for one window, split in half while a response reaches the row cap."""
     url = window_url(season, game_type, first_day, last_day)
-    body = client.fetch(url)
-    if json.loads(body)["total"] < ROW_CAP:
-        return [(url, body)]
+    try:
+        return [(url, fetch_all(client, url, SKATER_GAME_KEYS))]
+    except WindowTooLargeError:
+        pass
     if first_day == last_day:
         raise RuntimeError(f"{ROW_CAP} or more skater rows on the single date {first_day} at {url}")
     middle = first_day + timedelta(days=(last_day - first_day).days // 2)

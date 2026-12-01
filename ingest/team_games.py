@@ -14,7 +14,7 @@ Each report goes to a raw table of its own.
 import argparse
 from datetime import date
 
-from ingest.goalies import check_window
+from ingest.goalies import fetch_all
 from ingest.nhl_api import NhlApiClient
 from ingest.raw_loader import connect, ensure_log, ensure_table, is_season_done, load_response, log_season_done
 from ingest.schedule import season_id, totals
@@ -35,6 +35,9 @@ REPORTS = {
 # Regular season and playoffs.
 GAME_TYPES = (2, 3)
 
+# One row per team per game: the order of the pages.
+TEAM_GAME_KEYS = ("gameId", "teamId")
+
 
 def report_url(report, season, game_type, first_day=None, last_day=None):
     """The whole season's rows, or only those from first_day to last_day."""
@@ -54,8 +57,7 @@ def load_windows(season, client, con, windows_by_type, verbose):
         ensure_table(con, table)
         for game_type, window in windows_by_type.items():
             url = report_url(report, season, game_type, *(window or ()))
-            body = client.fetch(url)
-            check_window(body, url)
+            body = fetch_all(client, url, TEAM_GAME_KEYS)
             added = load_response(con, table, url, season, body)
             counts[table][0] += 1
             counts[table][1] += added

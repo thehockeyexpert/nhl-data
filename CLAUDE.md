@@ -88,7 +88,7 @@ The owner is new to Python and dbt: explain changes in plain language.
 - Every dbt model has a description and at least a uniqueness and not-null test on its key.
 
 ## What we have learned about the data
-- Sources: the weekly schedule (`api-web.nhle.com/v1/schedule/{date}`) is the main source for games. The stats API game list is an independent cross-check, and the stats API season facts supply the expected counts.
+- Sources: the weekly schedule (`api-web.nhle.com/v1/schedule/{date}`) is the main source for games. The stats API game list is an independent cross-check, and the stats API season facts supply the expected counts. The ingest reads games from the stored weekly schedule and game list together, and carries on with the stored game list when the NHL won't serve it (HTTP 400 from 2026-12-03; `docs/decisions.md`, 2026-12-09).
 - `game_date` is the North American calendar date the NHL lists the game under, not the UTC date. A late West Coast game has a `start_time_utc` on the following day. Use `game_date` for "games on a date".
 - Scores are final scores as the NHL reports them, so a shootout win counts as one goal. `last_period_type` is REG, OT or SO.
 - The game list includes scheduled "if necessary" playoff games that were never played (`is_final` false). The weekly schedule leaves them out.

@@ -227,24 +227,37 @@ regular_season_teams_are_nhl as (
 
 ),
 
+game_list_compared_until as (
+
+    -- A season in progress is compared up to two days before the newest game list was stored, or before today if
+    -- that is earlier. While the NHL serves the game list every night this is the usual two-day lag. When it stops
+    -- (HTTP 400 from 2026-12-03), newer games are not compared but listed in checks.season_in_progress_notes, which
+    -- never fails (decided 2026-12-09, docs/decisions.md). Finished seasons are always compared in full.
+    select season, least(current_date, max(loaded_at)::date) - 2 as compared_until
+    from {{ ref('stg_nhl_stats__games') }}
+    group by season
+
+),
+
 schedule_games as (
 
-    select game_id, season, home_team_id, away_team_id, home_score, away_score
-    from {{ ref('stg_nhl_web__schedule_games') }}
-    where game_type in (2, 3)
-      and is_final
-      and season in (select season from loaded_seasons)
-      and (season in (select season from finished_seasons) or game_date <= current_date - 2)
+    select games.game_id, games.season, games.home_team_id, games.away_team_id, games.home_score, games.away_score
+    from {{ ref('stg_nhl_web__schedule_games') }} as games
+    inner join game_list_compared_until as compared on compared.season = games.season
+    where games.game_type in (2, 3)
+      and games.is_final
+      and (games.season in (select season from finished_seasons) or games.game_date <= compared.compared_until)
 
 ),
 
 list_games as (
 
-    select game_id, season, home_team_id, away_team_id, home_score, away_score
-    from {{ ref('stg_nhl_stats__games') }}
-    where game_type in (2, 3)
-      and is_final
-      and (season in (select season from finished_seasons) or game_date <= current_date - 2)
+    select games.game_id, games.season, games.home_team_id, games.away_team_id, games.home_score, games.away_score
+    from {{ ref('stg_nhl_stats__games') }} as games
+    inner join game_list_compared_until as compared on compared.season = games.season
+    where games.game_type in (2, 3)
+      and games.is_final
+      and (games.season in (select season from finished_seasons) or games.game_date <= compared.compared_until)
 
 ),
 

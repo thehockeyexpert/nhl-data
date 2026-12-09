@@ -23,7 +23,7 @@ Nightly (--recent-days N, the daily run on GitHub, whose folder is deleted after
 raw.nhl_web__pbp_shot, plus the games of the last N days before today fetched again so the NHL's corrections are
 picked up. A corrected game replaces its earlier shots in staging.
 
-The game list comes from raw.nhl_stats__game (load the schedule first).
+The games come from the stored weekly schedule and game list (load the schedule first).
 """
 
 import argparse
@@ -37,9 +37,9 @@ import duckdb
 
 from ingest.nhl_api import NhlApiClient
 from ingest.raw_loader import (
-    append_events_file, connect, ensure_events_table, ensure_log, ensure_table, log_season_done,
+    append_events_file, connect, ensure_events_table, ensure_log, log_season_done,
 )
-from ingest.schedule import GAME_TABLE, season_id
+from ingest.schedule import season_id, stored_games
 
 JOB = "play_by_play"
 
@@ -68,27 +68,9 @@ def files_folder():
 
 
 def final_games(con, season):
-    """{game_id: game date} of the season's finished regular-season and playoff games, from the newest game list."""
-    ensure_table(con, GAME_TABLE)
-    rows = con.execute(
-        f"""
-        with latest as (
-            select payload from raw.{GAME_TABLE} where season = ? order by loaded_at desc limit 1
-        ),
-        games as (
-            select unnest(json_extract(payload, '$.data[*]')) as game from latest
-        )
-        select (game ->> 'id')::bigint, (game ->> 'gameDate')[1:10]
-        from games
-        where (game ->> 'gameType')::integer in {GAME_TYPES}
-          -- Finished, as in stg_nhl_stats__games: "if necessary" playoff games never played are left out.
-          and (game ->> 'gameStateId')::integer in (6, 7)
-          and (game ->> 'period') is not null
-        order by 1
-        """,
-        [season],
-    ).fetchall()
-    return {game_id: date.fromisoformat(day) for game_id, day in rows}
+    """{game_id: game date} of the season's finished regular-season and playoff games, from the stored weekly schedule
+    and game list (see ingest.schedule.stored_games)."""
+    return {game_id: day for game_id, (day, _, is_final) in stored_games(con, season, GAME_TYPES).items() if is_final}
 
 
 def loaded_games(con, season):

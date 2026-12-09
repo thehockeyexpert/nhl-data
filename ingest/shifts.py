@@ -31,7 +31,7 @@ staging, and only games not loaded yet (or asked for again) are gathered and sen
 The way back: `uv run python -m ingest.shifts --season 20152016 --restore` loads, from the files on this computer and
 with no requests, the season's games that are missing from staging; the next dbt build adds them back.
 
-The game list comes from raw.nhl_stats__game (load the schedule first).
+The games come from the stored weekly schedule and game list (load the schedule first).
 """
 
 import argparse

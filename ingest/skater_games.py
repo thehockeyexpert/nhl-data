@@ -6,8 +6,8 @@ Nightly, recent dates: uv run python -m ingest.skater_games --season 20262027 --
                        A season that has never been loaded in full is loaded in full first, so a new season needs no extra step.
 
 The stats API's skater summary with isGame=true gives one row per player per game. It returns at most 10,000 rows
-per request, so a season is fetched in windows of game dates. The windows come from the season's game list in
-raw.nhl_stats__game (load the schedule first): each covers at most MAX_GAMES_PER_WINDOW games, about 9,000 rows.
+per request, so a season is fetched in windows of game dates. The windows come from the season's stored weekly schedule and
+game list (load the schedule first): each covers at most MAX_GAMES_PER_WINDOW games, about 9,000 rows.
 A window that still reaches the row cap is split in half, so no rows are cut off silently.
 """
 
@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from ingest.goalies import ROW_CAP, WindowTooLargeError, fetch_all
 from ingest.nhl_api import NhlApiClient
 from ingest.raw_loader import connect, ensure_log, ensure_table, is_season_done, load_response, log_season_done
-from ingest.schedule import GAME_TABLE, season_id, totals
+from ingest.schedule import season_id, stored_games, totals
 
 JOB = "skater_games"
 
@@ -43,21 +43,11 @@ def window_url(season, game_type, first_day, last_day):
 
 
 def games_per_date(con, season, game_type):
-    """{date: number of games} from the newest game list stored for the season."""
-    ensure_table(con, GAME_TABLE)
-    rows = con.execute(
-        f"""
-        with latest as (
-            select payload from raw.{GAME_TABLE} where season = ? order by loaded_at desc limit 1
-        )
-        select (game ->> 'gameDate')[1:10] as game_date, count(*)
-        from (select unnest(json_extract(payload, '$.data[*]')) as game from latest)
-        where (game ->> 'gameType')::integer = ?
-        group by 1 order by 1
-        """,
-        [season, game_type],
-    ).fetchall()
-    return {date.fromisoformat(day): games for day, games in rows}
+    """{date: number of games} of one game type, from the stored weekly schedule and game list (load the schedule first)."""
+    counts = {}
+    for day, _, _ in stored_games(con, season, [game_type]).values():
+        counts[day] = counts.get(day, 0) + 1
+    return dict(sorted(counts.items()))
 
 
 def date_windows(games_by_date, max_games=MAX_GAMES_PER_WINDOW):

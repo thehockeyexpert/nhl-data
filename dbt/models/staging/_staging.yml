@@ -385,13 +385,14 @@ models:
   - name: season_in_progress_notes
     description: >
       Games in a season that is not finished that need a look but are not failures: postponed,
-      suspended or cancelled games, and past games not final yet. Never fails the build.
+      suspended or cancelled games, past games not final yet, and finished games the game list
+      cross-check could not compare because the newest stored game list is too old. Never fails the build.
     columns:
       - name: game_id
         description: The NHL's ID for the game.
         data_tests: [unique, not_null]
       - name: note
-        description: postponed, suspended, cancelled, or dated before today and not final yet.
+        description: postponed, suspended, cancelled, dated before today and not final yet, or not cross-checked (game list too old).
 
   - name: goalie_saves_plus_one_by_season
     description: >

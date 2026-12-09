@@ -3,6 +3,33 @@
 A log of the owner's decisions that change what we load or model, with the date and the expected cost.
 The newest decision is first.
 
+## 2026-12-09: the daily run no longer depends on the stats API game list
+
+**Decision (owner, 2026-12-09).** Approved: the game list becomes optional for the ingest, and the game list
+cross-check of a season in progress compares only the games the newest stored game list can know about.
+
+**What happened.** From 2026-12-03 the stats API game list (`api.nhle.com/stats/rest/en/game`) answered HTTP 400
+"Invalid filter" to every request, with or without a filter; it worked on 2026-12-01 and 2026-12-02. Unexplained: no
+source gives the cause. The other stats API reports and the weekly schedule kept working. The daily run failed at its
+first load step every day from 2026-12-03 to 2026-12-08, so nothing new was loaded after 2026-12-02.
+
+**What changed.**
+- `ingest.schedule`: if the game list cannot be fetched, the copy stored last time gives the date range of the weekly
+  schedule walk, and the run carries on. A season with no stored copy still fails.
+- Play-by-play, shifts, per-game skater stats and per-game team stats take their games from the stored weekly schedule
+  and game list together (`ingest.schedule.stored_games`), not the game list alone. Checked on 2026-12-09 (read-only):
+  the same finished games as before for 2025-26, 2015-16 and 1997-98; three more for 2026-27, the 2026-12-01 games
+  the stored list never saw finished.
+- Check `schedule_and_game_list_agree`, for a season in progress, compares games up to two days before the newest
+  stored game list (or before today, if earlier). While the list is served every night this is the old two-day lag,
+  unchanged. Newer finished games are listed in `checks.season_in_progress_notes` as "not cross-checked", which never
+  fails. Finished seasons are compared in full, as before: if the list is still broken when a season ends, the check
+  fails.
+- Proven on throwaway local copies (2026-12-09): a changed score and a missing game inside the compared dates fail; a
+  list stamped as stored today with recent games missing fails as before.
+
+**Cost.** None: no new service or schedule.
+
 ## 2026-11-14: raw shifts keep only the season in progress (option A)
 
 **Decision (owner, 2026-11-14).** Approved and merged. **No data deleted yet:** the owner runs the first dry run

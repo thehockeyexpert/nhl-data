@@ -7,6 +7,13 @@ Status: written before the full history was loaded. Statements marked "from the 
 come from the NHL's all-seasons game list. Statements marked "sampled" come from a handful of
 weekly schedule responses. Each section will be confirmed against the loaded data.
 
+## The game list stopped answering (2026-12-03)
+
+- From 2026-12-03 the stats API game list answers HTTP 400 "Invalid filter" to every request (unexplained). The newest
+  stored copy of 2026-27 is from 2026-12-02. Later games are in `fct_games` (built from the weekly schedule) but are not
+  cross-checked against the game list; `checks.season_in_progress_notes` lists them as "not cross-checked". Decision of
+  2026-12-09 in `docs/decisions.md`.
+
 ## Ties
 
 - The NHL's season facts mark ties as possible (`tiesInUse` = 1) in 87 seasons, from 1917-18 to 2003-04, and as not possible from 2005-06 onward.
